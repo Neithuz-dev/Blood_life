@@ -2,6 +2,10 @@
 
 BloodLife is a blood-donation community app built with React, Vite, Express, and MongoDB. Donors can register and maintain a private profile, search available donors by blood group and location, and authenticated users can submit and view blood requests.
 
+## Live deployment
+
+[Open BloodLife on Vercel](https://bloodlife-delta.vercel.app/)
+
 ## Requirements
 
 - Node.js 20 or newer
