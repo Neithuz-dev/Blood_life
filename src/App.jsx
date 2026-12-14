@@ -1,29 +1,36 @@
 import { useEffect, useState } from "react";
 import {
   Link,
+  Navigate,
   NavLink,
   Route,
   Routes,
+  useParams,
   useNavigate,
 } from "react-router-dom";
+import { apiRequest } from "./api.js";
 
 const bloodTypes = ["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"];
+const districts = [
+  "Alappuzha", "Ernakulam", "Idukki", "Kannur", "Kasaragod", "Kollam",
+  "Kottayam", "Kozhikode", "Malappuram", "Palakkad", "Pathanamthitta",
+  "Thiruvananthapuram", "Thrissur", "Wayanad",
+];
 
-async function apiRequest(path, options = {}) {
-  const token = sessionStorage.getItem("bloodlife-token");
-  const response = await fetch(`/api${path}`, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...options.headers,
-    },
-  });
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data.message || "Something went wrong. Please try again.");
-  }
-  return data;
+function isIndianMobile(value) {
+  const phone = value.trim().replace(/[\s()-]/g, "");
+  return /^(?:(?:\+?91)|0)?[6-9]\d{9}$/.test(phone);
+}
+
+function todayInIndia() {
+  const dateParts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const parts = Object.fromEntries(dateParts.map(({ type, value }) => [type, value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
 function Brand() {
@@ -41,20 +48,28 @@ function Header({ user, onLogout }) {
       <div className="header-inner">
         <Brand />
         <nav className="main-nav" aria-label="Main navigation">
-          <NavLink to="/donors">Find donors</NavLink>
-          <NavLink to="/centres">Donation centres</NavLink>
-          <NavLink to="/learn">Learn</NavLink>
-        </nav>
-        <div className="header-actions">
           {user ? (
             <>
-              <span className="welcome-user">Hi, {user.name.split(" ")[0]}</span>
-              <button className="button button-outline button-small" type="button" onClick={onLogout}>Log out</button>
+              <NavLink to="/">Home</NavLink>
+              <NavLink to="/donors">Find donors</NavLink>
+              <NavLink to="/requests">Blood requests</NavLink>
+              <NavLink to="/profile">My profile</NavLink>
             </>
           ) : (
             <>
-              <Link className="login-link" to="/login">Log in</Link>
-              <Link className="button button-small" to="/register">Become a donor</Link>
+              <NavLink to="/donors">Find donors</NavLink>
+              <NavLink to="/centres">Donation centres</NavLink>
+              <NavLink to="/learn">Learn</NavLink>
+            </>
+          )}
+        </nav>
+        <div className="header-actions">
+          {user ? (
+            <button className="button button-outline button-small" type="button" onClick={onLogout}>Log out</button>
+          ) : (
+            <>
+              <Link className="login-link" to="/login">Login</Link>
+              <Link className="button button-small" to="/register">Register</Link>
             </>
           )}
         </div>
@@ -85,7 +100,7 @@ function Home() {
           <p>One donation can help save up to three lives. Find a donor, become one, or get help when it matters most.</p>
           <div className="hero-actions">
             <Link className="button" to="/register">Become a donor <span aria-hidden="true">→</span></Link>
-            <Link className="button button-light" to="/request">Request blood</Link>
+            <Link className="button button-light" to="/requests/new">Request blood</Link>
           </div>
           <div className="hero-note"><span className="note-icon">✳</span> A community that shows up for one another.</div>
         </div>
@@ -152,20 +167,36 @@ function PageIntro({ eyebrow, title, description }) {
   return <div className="page-intro"><span className="eyebrow">{eyebrow}</span><h1>{title}</h1><p>{description}</p></div>;
 }
 
-function Field({ label, name, type = "text", required = true, options, min, max, minLength, placeholder, defaultValue }) {
+function Field({
+  label, name, type = "text", required = true, options, min, max, minLength,
+  maxLength, pattern, inputMode, placeholder, defaultValue,
+}) {
   return (
     <label className="form-field" htmlFor={name}>
       <span>{label}</span>
       {options ? (
         <select id={name} name={name} required={required} defaultValue={defaultValue || ""}>
           <option value="" disabled>{placeholder || "Choose an option"}</option>
-          {options.map((option) => <option key={option.value || option} value={option.value || option}>{option.label || option}</option>)}
+          {options.map((option) => {
+            const value = typeof option === "object" ? option.value : option;
+            const labelText = typeof option === "object" ? option.label : option;
+            return <option key={value} value={value}>{labelText}</option>;
+          })}
         </select>
       ) : type === "textarea" ? (
-        <textarea id={name} name={name} required={required} placeholder={placeholder} rows="4" />
+        <textarea id={name} name={name} required={required} placeholder={placeholder} rows="4" defaultValue={defaultValue} maxLength={maxLength} />
       ) : (
-        <input id={name} name={name} type={type} required={required} min={min} max={max} minLength={minLength} placeholder={placeholder} />
+        <input id={name} name={name} type={type} required={required} min={min} max={max} minLength={minLength} maxLength={maxLength} pattern={pattern} inputMode={inputMode} placeholder={placeholder} defaultValue={defaultValue} />
       )}
+    </label>
+  );
+}
+
+function CheckboxField({ name, label, defaultChecked = false }) {
+  return (
+    <label className="checkbox-field">
+      <input type="checkbox" name={name} value="true" defaultChecked={defaultChecked} />
+      <span>{label}</span>
     </label>
   );
 }
@@ -181,6 +212,15 @@ function FormCard({ children, onSubmit, submitLabel, error, success, busy }) {
   );
 }
 
+function Honeypot() {
+  return (
+    <label className="honeypot" aria-hidden="true">
+      Leave this field empty
+      <input name="website" type="text" tabIndex="-1" autoComplete="off" />
+    </label>
+  );
+}
+
 function AuthPage({ register, onLogin }) {
   const navigate = useNavigate();
   const [error, setError] = useState("");
@@ -190,7 +230,19 @@ function AuthPage({ register, onLogin }) {
     event.preventDefault();
     setError("");
     setBusy(true);
+    const form = event.currentTarget;
     const formData = Object.fromEntries(new FormData(event.currentTarget));
+    if (register && formData.password !== formData.confirmPassword) {
+      setError("Password and confirmation do not match.");
+      setBusy(false);
+      return;
+    }
+    if (register && !isIndianMobile(formData.contactNumber)) {
+      setError("Enter a valid Indian mobile number.");
+      setBusy(false);
+      return;
+    }
+    if (register) formData.emailNotificationsEnabled = formData.emailNotificationsEnabled === "true";
     try {
       const { token, user } = await apiRequest(`/auth/${register ? "register" : "login"}`, {
         method: "POST",
@@ -198,7 +250,7 @@ function AuthPage({ register, onLogin }) {
       });
       sessionStorage.setItem("bloodlife-token", token);
       onLogin(user);
-      navigate("/donors");
+      navigate("/");
     } catch (requestError) {
       setError(requestError.message);
     } finally {
@@ -210,16 +262,26 @@ function AuthPage({ register, onLogin }) {
     <main className="form-page">
       <PageIntro eyebrow={register ? "JOIN THE COMMUNITY" : "WELCOME BACK"} title={register ? "A little about you." : "Good to see you."} description={register ? "Create your donor profile and be there when someone needs you." : "Log in to your BloodLife account."} />
       <FormCard onSubmit={submit} submitLabel={register ? "Create donor profile" : "Log in"} error={error} busy={busy}>
-        {register && <Field label="Full name" name="name" placeholder="e.g. Maya Thomas" />}
+        {register && <Honeypot />}
+        {register && <Field label="Full name" name="fullName" placeholder="e.g. Maya Thomas" maxLength="100" />}
         <Field label="Email address" name="email" type="email" placeholder="you@example.com" />
         <Field label="Password" name="password" type="password" minLength={register ? 8 : undefined} placeholder={register ? "At least 8 characters" : "Your password"} />
-        {register && <>
-          <Field label="Blood group" name="bloodType" options={bloodTypes} />
-          <div className="form-row">
-            <Field label="Age" name="age" type="number" min="18" max="65" placeholder="18–65" />
-            <Field label="City" name="city" placeholder="Your city" />
-          </div>
-        </>}
+        {register && <Field label="Confirm password" name="confirmPassword" type="password" minLength="8" placeholder="Re-enter your password" />}
+        {register && <Field label="Contact number" name="contactNumber" type="tel" inputMode="tel" placeholder="+91 98765 43210" />}
+        {register && <Field label="Blood group" name="bloodGroup" options={bloodTypes} />}
+        {register && <div className="form-row">
+          <Field label="District" name="district" options={districts} />
+          <Field label="City / location" name="city" placeholder="Your city or area" maxLength="100" />
+        </div>}
+        {register && <div className="form-row">
+          <Field label="Gender (optional)" name="gender" required={false} options={["Woman", "Man", "Non-binary", "Prefer not to say"]} />
+          <Field label="Date of birth (optional)" name="dateOfBirth" type="date" required={false} max={todayInIndia()} />
+        </div>}
+        {register && <div className="form-row">
+          <Field label="Last blood donation (optional)" name="lastDonationDate" type="date" required={false} max={todayInIndia()} />
+          <Field label="Availability" name="availabilityStatus" options={["Available", "Not Available"]} defaultValue="Available" />
+        </div>}
+        {register && <CheckboxField name="emailNotificationsEnabled" label="Email me about matching blood requests in my district (optional)" />}
         <p className="form-switch">{register ? "Already a donor?" : "New to BloodLife?"} <Link to={register ? "/login" : "/register"}>{register ? "Log in" : "Create a donor profile"}</Link></p>
       </FormCard>
     </main>
@@ -252,9 +314,10 @@ function DonorSearch() {
 
   return (
     <main className="content-page">
-      <PageIntro eyebrow="FIND YOUR COMMUNITY" title={<>A helping hand<br />could be nearby.</>} description="Search the BloodLife donor community by blood group and city." />
+      <PageIntro eyebrow="FIND YOUR COMMUNITY" title={<>A helping hand<br />could be nearby.</>} description="Search available donors by blood group, district, and city. Contact details remain private." />
       <form className="search-card" onSubmit={search}>
-        <Field label="Blood group" name="bloodType" required={false} options={[{ value: "", label: "Any blood group" }, ...bloodTypes]} />
+        <Field label="Blood group" name="bloodGroup" required={false} options={[{ value: "", label: "Any blood group" }, ...bloodTypes]} />
+        <Field label="District" name="district" required={false} options={[{ value: "", label: "Any district" }, ...districts]} />
         <Field label="City" name="city" required={false} placeholder="Enter a city" />
         <button className="button" type="submit" disabled={busy}>{busy ? "Searching…" : "Find donors"} <span>⌕</span></button>
       </form>
@@ -264,14 +327,14 @@ function DonorSearch() {
           <h2>{donors.length ? `${donors.length} ${donors.length === 1 ? "donor" : "donors"} found` : "No donors found yet"}</h2>
           {donors.length ? <div className="donor-grid">{donors.map((donor) => (
             <article className="donor-card" key={donor.id}>
-              <span className="blood-badge">{donor.bloodType}</span>
-              <div><h3>{donor.name}</h3><p>{donor.city}</p></div>
-              <Link className="text-link" to="/request">Request blood <span>→</span></Link>
+              <span className="blood-badge">{donor.bloodGroup}</span>
+              <div><h3>{donor.name}</h3><p>{donor.district} · {donor.city}</p></div>
+              <Link className="text-link" to="/requests/new">Request blood <span>→</span></Link>
             </article>
           ))}</div> : <p className="empty-state">Try another blood group or city, or <Link to="/register">register as a donor</Link> to grow the community.</p>}
         </section>
       )}
-      {!searched && <p className="search-privacy">Donor contact details are kept private. Create a blood request and our community can respond.</p>}
+      {!searched && <p className="search-privacy">Donor phone numbers and emails are never shown in public search results.</p>}
     </main>
   );
 }
@@ -279,18 +342,26 @@ function DonorSearch() {
 function RequestForm() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [createdRequestId, setCreatedRequestId] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function submit(event) {
     event.preventDefault();
     setError("");
     setSuccess("");
+    setCreatedRequestId("");
     setBusy(true);
     const form = event.currentTarget;
     const formData = Object.fromEntries(new FormData(event.currentTarget));
+    if (!isIndianMobile(formData.contactNumber)) {
+      setError("Enter a valid Indian mobile number.");
+      setBusy(false);
+      return;
+    }
     try {
       const result = await apiRequest("/blood-requests", { method: "POST", body: JSON.stringify(formData) });
       setSuccess(`Your request has been received (reference ${result.requestId}).`);
+      setCreatedRequestId(result.requestId);
       form.reset();
     } catch (requestError) {
       setError(requestError.message);
@@ -301,24 +372,187 @@ function RequestForm() {
 
   return (
     <main className="form-page">
-      <PageIntro eyebrow="WE'RE HERE TO HELP" title="Request blood." description="Share the details below so the BloodLife community can see what is needed." />
+      <PageIntro eyebrow="WE'RE HERE TO HELP" title="Request blood." description="Share the details below to notify matching available donors. Requests in Kollam are matched with opted-in donors in Kollam." />
       <FormCard onSubmit={submit} submitLabel="Send blood request" error={error} success={success} busy={busy}>
-        <Field label="Your name" name="name" placeholder="Full name" />
-        <div className="form-row"><Field label="Email" name="email" type="email" placeholder="you@example.com" /><Field label="Phone" name="phone" type="tel" placeholder="Contact number" /></div>
-        <div className="form-row"><Field label="Blood group needed" name="bloodType" options={bloodTypes} /><Field label="Units needed" name="units" type="number" min="1" max="20" placeholder="1" /></div>
-        <Field label="City" name="city" placeholder="City where blood is needed" />
-        <Field label="Hospital or care centre" name="hospital" placeholder="Facility name" />
-        <Field label="Additional details (optional)" name="details" type="textarea" required={false} placeholder="Anything donors should know" />
+        <Honeypot />
+        <Field label="Patient name" name="patientName" placeholder="Patient name" maxLength="100" />
+        <div className="form-row"><Field label="Blood group needed" name="bloodGroup" options={bloodTypes} /><Field label="Units needed" name="unitsRequired" type="number" min="1" max="20" placeholder="1" /></div>
+        <Field label="Hospital name" name="hospitalName" placeholder="Hospital or care centre" maxLength="150" />
+        <div className="form-row"><Field label="District" name="district" options={districts} /><Field label="Location / area" name="location" placeholder="Locality or address" maxLength="200" /></div>
+        <Field label="Required date" name="requiredDate" type="date" min={todayInIndia()} />
+        <div className="form-row"><Field label="Contact person" name="contactPerson" placeholder="Your name" maxLength="100" /><Field label="Contact number" name="contactNumber" type="tel" inputMode="tel" placeholder="+91 98765 43210" /></div>
       </FormCard>
+      {createdRequestId && <p className="form-switch request-created-link"><Link to={`/requests/${createdRequestId}`}>View your blood request →</Link></p>}
     </main>
   );
+}
+
+function BloodRequests() {
+  const [requests, setRequests] = useState([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    apiRequest("/blood-requests")
+      .then(({ requests: results }) => setRequests(results))
+      .catch((requestError) => setError(requestError.message))
+      .finally(() => setLoading(false));
+  }, []);
+
+  return (
+    <main className="content-page">
+      <PageIntro eyebrow="COMMUNITY REQUESTS" title="Blood requests." description="View active requests from people in the community, or submit a request to alert matching donors." />
+      <div className="requests-toolbar"><Link className="button" to="/requests/new">Create a request <span>＋</span></Link></div>
+      {error && <p className="form-message form-error" role="alert">{error}</p>}
+      {loading ? <p className="empty-state">Loading requests…</p> : requests.length ? (
+        <div className="request-grid">{requests.map((request) => (
+          <article className="request-card" key={request.id}>
+            <span className="blood-badge">{request.bloodGroup}</span>
+            <div className="request-card-copy"><h2>{request.hospitalName}</h2><p>{request.district} · {request.location}</p><p>{request.unitsRequired} {request.unitsRequired === 1 ? "unit" : "units"} needed · {new Date(request.requiredDate).toLocaleDateString("en-IN")}</p></div>
+            <Link className="text-link" to={`/requests/${request.id}`}>View request <span>→</span></Link>
+          </article>
+        ))}</div>
+      ) : !error && <p className="empty-state">There are no active requests right now. <Link to="/requests/new">Create a request</Link>.</p>}
+    </main>
+  );
+}
+
+function BloodRequestDetail() {
+  const { requestId } = useParams();
+  const [request, setRequest] = useState(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    apiRequest(`/blood-requests/${requestId}`)
+      .then(({ request: result }) => setRequest(result))
+      .catch((requestError) => setError(requestError.message))
+      .finally(() => setLoading(false));
+  }, [requestId]);
+
+  return (
+    <main className="content-page">
+      <PageIntro eyebrow="BLOOD REQUEST" title="Request details." description="Contact the requester directly if you are able to help." />
+      {loading && <p className="empty-state">Loading request…</p>}
+      {error && <p className="form-message form-error" role="alert">{error}</p>}
+      {request && <article className="request-detail">
+        <span className="blood-badge">{request.bloodGroup}</span>
+        <h2>{request.hospitalName}</h2>
+        <p>{request.patientName} · {request.district}, {request.location}</p>
+        <dl>
+          <div><dt>Units needed</dt><dd>{request.unitsRequired}</dd></div>
+          <div><dt>Required date</dt><dd>{new Date(request.requiredDate).toLocaleDateString("en-IN")}</dd></div>
+          <div><dt>Contact person</dt><dd>{request.contactPerson}</dd></div>
+          <div><dt>Contact number</dt><dd><a href={`tel:${request.contactNumber}`}>{request.contactNumber}</a></dd></div>
+        </dl>
+        <Link className="text-link" to="/requests">← Back to blood requests</Link>
+      </article>}
+    </main>
+  );
+}
+
+function DonorProfileForm({ profile, user, onSaved }) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event) {
+    event.preventDefault();
+    setError("");
+    const formData = Object.fromEntries(new FormData(event.currentTarget));
+    if (!isIndianMobile(formData.contactNumber)) {
+      setError("Enter a valid Indian mobile number.");
+      return;
+    }
+    formData.emailNotificationsEnabled = formData.emailNotificationsEnabled === "true";
+    setBusy(true);
+    try {
+      const { profile: updated } = await apiRequest("/donors/me", {
+        method: "PATCH",
+        body: JSON.stringify(formData),
+      });
+      onSaved(updated);
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <FormCard onSubmit={submit} submitLabel={profile ? "Save profile changes" : "Create my donor profile"} error={error} busy={busy}>
+      <Honeypot />
+      <Field label="Full name" name="fullName" placeholder="Full name" maxLength="100" defaultValue={profile?.fullName || user.name} />
+      <div className="profile-email"><span>Email address</span><strong>{profile?.email || user.email}</strong></div>
+      <Field label="Contact number" name="contactNumber" type="tel" inputMode="tel" placeholder="+91 98765 43210" defaultValue={profile?.contactNumber} />
+      <Field label="Blood group" name="bloodGroup" options={bloodTypes} defaultValue={profile?.bloodGroup} />
+      <div className="form-row">
+        <Field label="District" name="district" options={districts} defaultValue={profile?.district} />
+        <Field label="City / location" name="city" placeholder="City or locality" maxLength="100" defaultValue={profile?.city} />
+      </div>
+      <div className="form-row">
+        <Field label="Gender (optional)" name="gender" required={false} options={["Woman", "Man", "Non-binary", "Prefer not to say"]} defaultValue={profile?.gender} />
+        <Field label="Date of birth (optional)" name="dateOfBirth" type="date" required={false} max={todayInIndia()} defaultValue={profile?.dateOfBirth?.slice(0, 10)} />
+      </div>
+      <div className="form-row">
+        <Field label="Last blood donation (optional)" name="lastDonationDate" type="date" required={false} max={todayInIndia()} defaultValue={profile?.lastDonationDate?.slice(0, 10)} />
+        <Field label="Availability" name="availabilityStatus" options={["Available", "Not Available"]} defaultValue={profile?.availabilityStatus || "Available"} />
+      </div>
+      <CheckboxField name="emailNotificationsEnabled" label="Email me about matching blood requests in my district" defaultChecked={profile?.emailNotificationsEnabled || false} />
+    </FormCard>
+  );
+}
+
+function DonorProfile() {
+  const [profile, setProfile] = useState(null);
+  const [user, setUser] = useState(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    apiRequest("/donors/me")
+      .then((result) => {
+        setProfile(result.profile);
+        setUser(result.user);
+      })
+      .catch((requestError) => setError(requestError.message))
+      .finally(() => setLoading(false));
+  }, []);
+
+  if (loading) return <main className="content-page"><p className="empty-state">Loading your profile…</p></main>;
+  if (error || !user) return <main className="content-page"><p className="form-message form-error" role="alert">{error || "Your profile could not be loaded."}</p></main>;
+
+  return (
+    <main className="form-page profile-page">
+      <PageIntro eyebrow="YOUR BLOOD LIFE ACCOUNT" title={profile ? "Your donor profile." : "Complete your profile."} description={profile ? "Your profile is private. Update your details and availability whenever they change." : "Add your donor information to finish setting up your account."} />
+      {profile && <div className="profile-summary">
+        <span className="blood-badge">{profile.bloodGroup}</span>
+        <div><strong>{profile.availabilityStatus}</strong><span>{profile.district} · {profile.city}</span></div>
+      </div>}
+      <DonorProfileForm key={profile?.id || "new"} profile={profile} user={user} onSaved={setProfile} />
+      {profile && <section className="donation-history">
+        <h2>Donation history</h2>
+        {profile.donationHistory.length ? <ul>{profile.donationHistory.map((donation, index) => <li key={`${donation.date}-${index}`}><strong>{new Date(donation.date).toLocaleDateString("en-IN")}</strong><span>{donation.hospitalName || "Blood donation"}{donation.location ? ` · ${donation.location}` : ""}</span></li>)}</ul> : <p>No donations recorded yet. Your history will appear here when available.</p>}
+      </section>}
+    </main>
+  );
+}
+
+function ProtectedRoute({ user, authLoading, children }) {
+  if (authLoading) return <main className="content-page"><p className="empty-state">Checking your session…</p></main>;
+  if (!user) return <Navigate to="/login" replace />;
+  return children;
 }
 
 function AppointmentForm() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [busy, setBusy] = useState(false);
-  const today = new Date().toISOString().slice(0, 10);
+  const [centres, setCentres] = useState([]);
+  const today = todayInIndia();
+
+  useEffect(() => {
+    apiRequest("/centres").then(({ centres: results }) => setCentres(results)).catch((requestError) => setError(requestError.message));
+  }, []);
 
   async function submit(event) {
     event.preventDefault();
@@ -342,10 +576,11 @@ function AppointmentForm() {
     <main className="form-page">
       <PageIntro eyebrow="MAKE TIME TO GIVE" title="Plan your donation." description="Choose a date and centre. A centre representative will follow up to confirm your visit." />
       <FormCard onSubmit={submit} submitLabel="Request appointment" error={error} success={success} busy={busy}>
+        <Honeypot />
         <Field label="Full name" name="name" placeholder="Your name" />
         <div className="form-row"><Field label="Email" name="email" type="email" placeholder="you@example.com" /><Field label="Phone" name="phone" type="tel" placeholder="Contact number" /></div>
         <div className="form-row"><Field label="Blood group (if known)" name="bloodType" required={false} options={[{ value: "", label: "I don't know" }, ...bloodTypes]} /><Field label="Preferred date" name="date" type="date" min={today} /></div>
-        <Field label="Preferred centre" name="centre" placeholder="Centre or hospital name and city" />
+        <label className="form-field" htmlFor="centreId"><span>Donation centre</span><select id="centreId" name="centreId" required defaultValue="" disabled={!centres.length}><option value="" disabled>{centres.length ? "Choose a listed Kerala centre" : "Loading Kerala centres..."}</option>{centres.map((centre) => <option key={centre.id} value={centre.id}>{centre.name} - {centre.district}</option>)}</select></label>
       </FormCard>
     </main>
   );
@@ -353,9 +588,12 @@ function AppointmentForm() {
 
 function Centres() {
   const [city, setCity] = useState("");
+  const [centres, setCentres] = useState([]);
+  useEffect(() => { apiRequest("/centres").then(({ centres: results }) => setCentres(results)).catch(() => setCentres([])); }, []);
   return (
     <main className="content-page">
-      <PageIntro eyebrow="FIND A PLACE TO DONATE" title={<>Your next good deed<br />is closer than you think.</>} description="Search for blood donation centres and hospitals near you using Maps." />
+      <PageIntro eyebrow="FIND A PLACE TO DONATE" title={<>Your next good deed<br />is closer than you think.</>} description="Browse listed Kerala blood donation centres, then reserve your visit." />
+      <section className="centre-grid" aria-label="Listed Kerala donation centres">{centres.map((centre) => <article className="centre-card" key={centre.id}><span>{centre.ownership}</span><h2>{centre.name}</h2><p>{centre.address}</p><p className="centre-district">{centre.district}</p><Link className="text-link" to="/appointment">Choose this centre</Link></article>)}</section>
       <form className="centre-search" onSubmit={(event) => {
         event.preventDefault();
         if (city.trim()) window.open(`https://www.google.com/maps/search/blood+donation+centres+${encodeURIComponent(city.trim())}`, "_blank", "noopener,noreferrer");
@@ -390,17 +628,27 @@ function NotFound() {
 
 export default function App() {
   const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(Boolean(sessionStorage.getItem("bloodlife-token")));
+  const navigate = useNavigate();
 
   useEffect(() => {
-    if (!sessionStorage.getItem("bloodlife-token")) return;
+    if (!sessionStorage.getItem("bloodlife-token")) {
+      setAuthLoading(false);
+      return;
+    }
     apiRequest("/auth/me")
       .then(({ user: currentUser }) => setUser(currentUser))
-      .catch(() => sessionStorage.removeItem("bloodlife-token"));
+      .catch(() => {
+        sessionStorage.removeItem("bloodlife-token");
+        setUser(null);
+      })
+      .finally(() => setAuthLoading(false));
   }, []);
 
   function logout() {
     sessionStorage.removeItem("bloodlife-token");
     setUser(null);
+    navigate("/");
   }
 
   return (
@@ -411,7 +659,11 @@ export default function App() {
         <Route path="/register" element={<AuthPage register onLogin={setUser} />} />
         <Route path="/login" element={<AuthPage onLogin={setUser} />} />
         <Route path="/donors" element={<DonorSearch />} />
-        <Route path="/request" element={<RequestForm />} />
+        <Route path="/profile" element={<ProtectedRoute user={user} authLoading={authLoading}><DonorProfile /></ProtectedRoute>} />
+        <Route path="/requests" element={<ProtectedRoute user={user} authLoading={authLoading}><BloodRequests /></ProtectedRoute>} />
+        <Route path="/requests/new" element={<ProtectedRoute user={user} authLoading={authLoading}><RequestForm /></ProtectedRoute>} />
+        <Route path="/requests/:requestId" element={<ProtectedRoute user={user} authLoading={authLoading}><BloodRequestDetail /></ProtectedRoute>} />
+        <Route path="/request" element={<Navigate to="/requests/new" replace />} />
         <Route path="/appointment" element={<AppointmentForm />} />
         <Route path="/centres" element={<Centres />} />
         <Route path="/learn" element={<Learn />} />
