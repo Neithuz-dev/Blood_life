@@ -586,12 +586,46 @@ app.use((error, _req, res, _next) => {
   return res.status(500).json({ message: "The server could not complete your request." });
 });
 
+let databaseInitialization;
+
+export async function connectDatabase() {
+  if (!process.env.JWT_SECRET) {
+    throw new Error("JWT_SECRET must be set in the environment.");
+  }
+  if (!process.env.MONGODB_URI && process.env.VERCEL) {
+    throw new Error("MONGODB_URI must be configured in Vercel project environment variables.");
+  }
+  if (mongoose.connection.readyState === 1) return;
+  if (!databaseInitialization) {
+    databaseInitialization = (async () => {
+      await mongoose.connect(mongodbUri, { dbName: mongodbDatabase });
+      await Centre.bulkWrite(keralaCentres.map((centre) => ({
+        updateOne: {
+          filter: { centreId: centre.id },
+          update: {
+            $set: {
+              centreId: centre.id,
+              name: centre.name,
+              district: centre.district,
+              address: centre.address,
+              ownership: centre.ownership,
+            },
+          },
+          upsert: true,
+        },
+      })));
+      await Promise.all([Donor.init(), BloodRequest.init(), EmailNotification.init()]);
+      console.log(`Connected to MongoDB database "${mongodbDatabase}".`);
+    })().catch((error) => {
+      databaseInitialization = undefined;
+      throw error;
+    });
+  }
+  await databaseInitialization;
+}
+
 async function start() {
-  if (!process.env.JWT_SECRET) throw new Error("JWT_SECRET must be set in the environment.");
-  await mongoose.connect(mongodbUri, { dbName: mongodbDatabase });
-  await Centre.bulkWrite(keralaCentres.map((centre) => ({ updateOne: { filter: { centreId: centre.id }, update: { $set: { centreId: centre.id, name: centre.name, district: centre.district, address: centre.address, ownership: centre.ownership } }, upsert: true } })));
-  await Promise.all([Donor.init(), BloodRequest.init(), EmailNotification.init()]);
-  console.log(`Connected to MongoDB database "${mongodbDatabase}".`);
+  await connectDatabase();
   app.listen(port, () => console.log(`BloodLife API listening on port ${port}`));
 }
 
