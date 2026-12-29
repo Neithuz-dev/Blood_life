@@ -637,3 +637,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
 }
 
 export { app };
+export default app;

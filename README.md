@@ -46,6 +46,10 @@ npm start
 
 The Express server serves the production build and the API from the same origin. Set `PORT`, `MONGODB_URI`, and `JWT_SECRET` in the deployment environment. If the server is behind a trusted reverse proxy, set `TRUST_PROXY_HOPS` to the exact number of proxy hops so IP-based limits use the client IP safely; leave it at `0` when directly exposed.
 
+### Deploying to Vercel
+
+The Vercel function in `api/[...path].js` routes `/api/*` requests to the Express API. Configure `MONGODB_URI` with a reachable MongoDB connection string and `JWT_SECRET` with a long random value in the Vercel project's environment variables, then redeploy. `MONGODB_DB` and `TRUST_PROXY_HOPS` are optional. The health endpoint is available at `/api/health`; data-backed endpoints require the database configuration.
+
 ## API
 
 - `POST /api/auth/register` — create a donor account

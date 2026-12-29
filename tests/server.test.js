@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { after, before, test } from "node:test";
+import mongoose from "mongoose";
 import { app } from "../server.js";
 
 let server;
@@ -15,6 +16,7 @@ before(async () => {
 after(async () => {
   server.close();
   await once(server, "close");
+  await mongoose.disconnect();
 });
 
 test("invalid JSON receives a structured JSON error", async () => {
@@ -27,6 +29,12 @@ test("invalid JSON receives a structured JSON error", async () => {
   assert.equal(response.status, 400);
   assert.deepEqual(await response.json(), { message: "Request body must contain valid JSON." });
   assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+});
+
+test("the API health endpoint responds without a database connection", async () => {
+  const response = await fetch(`${baseUrl}/api/health`);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { status: "ok" });
 });
 
 test("private donor and blood request routes require authentication", async () => {
