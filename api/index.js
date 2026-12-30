@@ -1,8 +1,7 @@
 import { app, connectDatabase } from "../server.js";
 
-// Vercel invokes this function for every /api/* request. Reuse the
-// Mongoose connection within a warm function instance and wait for MongoDB
-// initialization before Express handles the request.
+// Vercel exposes api/index.js at /api. vercel.json rewrites every /api/*
+// request here while preserving the original request URL for Express.
 export default async function handler(req, res) {
   try {
     await connectDatabase();
