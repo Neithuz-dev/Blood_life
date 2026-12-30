@@ -5,6 +5,10 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/api/auth/register",
+      "destination": "/api"
+    },
+    {
       "source": "/:path*",
       "destination": "/index.html"
     }
