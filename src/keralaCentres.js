@@ -20,4 +20,9 @@ export const keralaCentres = [
   ["district-wayanad", "District Hospital", "Wayanad", "Mananthavady, Wayanad - 670645", "Government"],
 ].map(([id, name, district, address, ownership]) => ({ id, name, district, address, ownership }));
 
+// The same listed Kerala facilities can be selected when creating a blood
+// request. Keep this derived list in one place so the UI and API never drift
+// apart from the centre data above.
+export const keralaHospitals = keralaCentres;
+
 export const keralaCentreById = new Map(keralaCentres.map((centre) => [centre.id, centre]));

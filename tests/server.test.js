@@ -37,6 +37,14 @@ test("the API health endpoint responds without a database connection", async () 
   assert.deepEqual(await response.json(), { status: "ok" });
 });
 
+test("the hospital catalogue is available from the Kerala centre source", async () => {
+  const response = await fetch(`${baseUrl}/api/hospitals`);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.ok(body.hospitals.length > 0);
+  assert.ok(body.hospitals.some((hospital) => hospital.name === "Aster Medcity"));
+});
+
 test("private donor and blood request routes require authentication", async () => {
   const profileResponse = await fetch(`${baseUrl}/api/donors/me`);
   assert.equal(profileResponse.status, 401);

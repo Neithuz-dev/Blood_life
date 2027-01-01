@@ -344,6 +344,15 @@ function RequestForm() {
   const [success, setSuccess] = useState("");
   const [createdRequestId, setCreatedRequestId] = useState("");
   const [busy, setBusy] = useState(false);
+  const [hospitals, setHospitals] = useState([]);
+
+  useEffect(() => {
+    // Hospital suggestions are helpful but should not prevent a request from
+    // being submitted if the catalogue is temporarily unavailable.
+    apiRequest("/hospitals")
+      .then(({ hospitals: results }) => setHospitals(results))
+      .catch(() => setHospitals([]));
+  }, []);
 
   async function submit(event) {
     event.preventDefault();
@@ -377,7 +386,13 @@ function RequestForm() {
         <Honeypot />
         <Field label="Patient name" name="patientName" placeholder="Patient name" maxLength="100" />
         <div className="form-row"><Field label="Blood group needed" name="bloodGroup" options={bloodTypes} /><Field label="Units needed" name="unitsRequired" type="number" min="1" max="20" placeholder="1" /></div>
-        <Field label="Hospital name" name="hospitalName" placeholder="Hospital or care centre" maxLength="150" />
+        <label className="form-field" htmlFor="hospitalName">
+          <span>Hospital name</span>
+          <input id="hospitalName" name="hospitalName" list="bloodlife-hospitals" placeholder="Start typing to choose a listed hospital" required maxLength="150" />
+          <datalist id="bloodlife-hospitals">
+            {hospitals.map((hospital) => <option key={hospital.id} value={hospital.name}>{`${hospital.name} - ${hospital.district}`}</option>)}
+          </datalist>
+        </label>
         <div className="form-row"><Field label="District" name="district" options={districts} /><Field label="Location / area" name="location" placeholder="Locality or address" maxLength="200" /></div>
         <Field label="Required date" name="requiredDate" type="date" min={todayInIndia()} />
         <div className="form-row"><Field label="Contact person" name="contactPerson" placeholder="Your name" maxLength="100" /><Field label="Contact number" name="contactNumber" type="tel" inputMode="tel" placeholder="+91 98765 43210" /></div>

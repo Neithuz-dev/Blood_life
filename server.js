@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createDonorMatchFilter } from "./src/donorMatching.js";
 import { sendBloodRequestEmail, sendWelcomeEmail } from "./src/emailService.js";
-import { keralaCentreById, keralaCentres } from "./src/keralaCentres.js";
+import { keralaCentreById, keralaCentres, keralaHospitals } from "./src/keralaCentres.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -336,6 +336,7 @@ function createToken(userId) {
 
 app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
 app.get("/api/centres", (_req, res) => res.json({ centres: keralaCentres }));
+app.get("/api/hospitals", (_req, res) => res.json({ hospitals: keralaHospitals }));
 
 app.post("/api/auth/register", registrationLimiter, asyncRoute(async (req, res) => {
   if (req.body.website) throw httpError(400, "Submission rejected.");
